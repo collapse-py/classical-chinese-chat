@@ -229,6 +229,17 @@
           <option value="f32">f32（約 238 MB）</option>
         </select>
       </label>
+      <label class="setting-row">
+        <span>文言程度</span>
+        <select id="levelSelect" aria-label="選擇文言程度">
+          <option value="standard">標準（以繁體文言答）</option>
+          <option value="concise">簡練（言必簡要）</option>
+          <option value="elaborate">詳贍（稍加闡發）</option>
+          <option value="elegant">典雅（倣秦漢筆意）</option>
+          <option value="plain">淺顯（字句平易）</option>
+          <option value="free">自由（不加前綴）</option>
+        </select>
+      </label>
       <button id="clearDataBtn" type="button">清除對話與設定</button>
     </div>
     <div id="ctxInfo">上下文 512 tokens</div>
@@ -281,7 +292,7 @@
 <script type="module">
 import { Wllama, LoggerWithoutDebug } from 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.1.0/esm/index.js';
 
-const APP_VERSION = '20261230-2';
+const APP_VERSION = '20261230-3';
 const cacheBust = (url) => url + (url.includes('?') ? '&' : '?') + 'v=' + encodeURIComponent(APP_VERSION);
 
 // Text-only variant: wllama loads from a pinned CDN and the model from
@@ -305,10 +316,19 @@ const QUANTS = {
   QNVFP4: 'QNVFP4',
   f32: 'f32',
 };
+const LEVELS = {
+  standard: { name: '標準', prefix: '以繁體文言答。\n' },
+  concise: { name: '簡練', prefix: '以繁體文言簡答，言必簡要。\n' },
+  elaborate: { name: '詳贍', prefix: '以繁體文言詳答，條理明晰，稍加闡發。\n' },
+  elegant: { name: '典雅', prefix: '以繁體文言雅答，措辭古雅，倣秦漢筆意。\n' },
+  plain: { name: '淺顯', prefix: '以繁體文言淺答，字句平易，易於領會。\n' },
+  free: { name: '自由', prefix: '' },
+};
 const DEFAULTS = {
   temperature: 0,
   modelVersion: 'v1',
   quant: 'Q4_K_M',
+  level: 'standard',
   nCtx: 512,
   maxTokens: 192,
   topP: 0.9,
@@ -334,6 +354,7 @@ const els = {
   repeatRange: $('repeatRange'), repeatVal: $('repeatVal'),
   historyRange: $('historyRange'), historyVal: $('historyVal'),
   quantSelect: $('quantSelect'), clearDataBtn: $('clearDataBtn'),
+  levelSelect: $('levelSelect'),
   progressWrap: $('progressWrap'), progressBar: $('progressBar'), progressText: $('progressText'),
   styleHint: $('styleHint'),
 };
@@ -344,6 +365,7 @@ let activeId = null;
 let temperature = DEFAULTS.temperature;
 let modelVersion = DEFAULTS.modelVersion;
 let quant = DEFAULTS.quant;
+let level = DEFAULTS.level;
 let nCtx = DEFAULTS.nCtx;
 let maxTokens = DEFAULTS.maxTokens;
 let topP = DEFAULTS.topP;
@@ -360,6 +382,7 @@ try {
     if (typeof saved.temperature === 'number') temperature = saved.temperature;
     if (saved.modelVersion && MODELS[saved.modelVersion]) modelVersion = saved.modelVersion;
     if (saved.quant && QUANTS[saved.quant]) quant = saved.quant;
+    if (saved.level && LEVELS[saved.level]) level = saved.level;
     if (Number.isFinite(saved.nCtx)) nCtx = Math.min(2048, Math.max(256, saved.nCtx));
     if (Number.isFinite(saved.maxTokens)) maxTokens = Math.min(512, Math.max(32, saved.maxTokens));
     if (Number.isFinite(saved.topP)) topP = Math.min(1, Math.max(0.1, saved.topP));
@@ -382,6 +405,7 @@ function save() {
   try {
     localStorage.setItem(LS_KEY, JSON.stringify({
       conversations, activeId, temperature, modelVersion, quant,
+      level,
       nCtx, maxTokens, topP, repeatPenalty, maxHistory,
     }));
   } catch (e) { /* ignore */ }
@@ -503,13 +527,14 @@ function renderStyles() {
 function renderModel() {
   els.modelSelect.value = modelVersion;
   els.quantSelect.value = quant;
+  els.levelSelect.value = level;
   els.ctxRange.value = nCtx; els.ctxVal.textContent = nCtx;
   els.maxTokensRange.value = maxTokens; els.maxTokensVal.textContent = maxTokens;
   els.topPRange.value = topP; els.topPVal.textContent = topP.toFixed(2);
   els.repeatRange.value = repeatPenalty; els.repeatVal.textContent = repeatPenalty.toFixed(2);
   els.historyRange.value = maxHistory; els.historyVal.textContent = maxHistory;
   const model = MODELS[modelVersion];
-  els.footNote.textContent = `${model.name} · 74.86M · ${quant} · 上下文 ${nCtx} tokens · 回覆以文言文寫成`;
+  els.footNote.textContent = `${model.name} · 74.86M · ${quant} · ${LEVELS[level].name} · 上下文 ${nCtx} tokens`;
   els.ctxInfo.textContent = `上下文 ${nCtx} tokens`;
   if (modelReady) {
     els.modelState.textContent = `${model.name} 已載入（瀏覽器端）`;
@@ -628,6 +653,14 @@ els.quantSelect.addEventListener('change', () => {
   renderModel();
 });
 
+els.levelSelect.addEventListener('change', () => {
+  if (generating) { els.levelSelect.value = level; return; }
+  if (!LEVELS[els.levelSelect.value]) return;
+  level = els.levelSelect.value;
+  save();
+  renderModel();
+});
+
 els.clearDataBtn.addEventListener('click', () => {
   if (generating) return;
   try { localStorage.removeItem(LS_KEY); } catch (e) { /* ignore */ }
@@ -636,6 +669,7 @@ els.clearDataBtn.addEventListener('click', () => {
   temperature = DEFAULTS.temperature;
   modelVersion = DEFAULTS.modelVersion;
   quant = DEFAULTS.quant;
+  level = DEFAULTS.level;
   nCtx = DEFAULTS.nCtx;
   maxTokens = DEFAULTS.maxTokens;
   topP = DEFAULTS.topP;
@@ -649,7 +683,7 @@ els.clearDataBtn.addEventListener('click', () => {
 /* ---------------- chat ---------------- */
 function buildPrompt(conv) {
   const recent = maxHistory ? conv.messages.slice(-maxHistory) : [];
-  let prompt = '';
+  let prompt = LEVELS[level].prefix;
   for (const m of recent) {
     if (m.role === 'user') prompt += '問：' + m.content + '\n';
     else prompt += '答：' + m.content + '\n';
