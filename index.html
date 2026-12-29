@@ -59,6 +59,29 @@
     border-radius:10px; background:var(--bg); font-size:13.5px; color:var(--text);
   }
   #modelSelect:disabled{opacity:.55; cursor:default}
+  #settingsBtn{
+    margin-top:8px; width:100%; padding:7px 9px; border:1px solid var(--border);
+    border-radius:10px; background:var(--bg); font-size:13px; text-align:center;
+  }
+  #settingsBtn:hover{background:var(--sidebar-hover)}
+  #settingsPanel{
+    display:none; margin-top:8px; padding:10px; border:1px solid var(--border);
+    border-radius:10px; background:var(--bg); flex-direction:column; gap:9px;
+  }
+  #settingsPanel.open{display:flex}
+  .setting-row{display:flex; flex-direction:column; gap:4px; font-size:12.5px; color:var(--muted)}
+  .setting-row .row-head{display:flex; justify-content:space-between; align-items:center; gap:6px}
+  .setting-row .val{color:var(--text); font-variant-numeric:tabular-nums}
+  .setting-row input[type=range]{width:100%; accent-color:var(--accent)}
+  .setting-row select{
+    width:100%; padding:5px 7px; border:1px solid var(--border);
+    border-radius:8px; background:var(--bg); color:var(--text); font-size:12.5px;
+  }
+  #clearDataBtn{
+    padding:6px 8px; border:1px solid var(--border); border-radius:8px;
+    font-size:12.5px; color:var(--muted); background:var(--bg);
+  }
+  #clearDataBtn:hover{background:var(--sidebar-hover); color:var(--text)}
   #loadBtn{
     margin-top:8px; padding:8px 10px; border:1px solid var(--border); border-radius:10px;
     font-size:13.5px; text-align:center; background:var(--bg);
@@ -172,7 +195,40 @@
       <option value="v1">V1 · ClassicalChinese-V1</option>
       <option value="v2">V2 · ClassicalChinese-V2</option>
     </select>
-    <div>上下文 512 tokens</div>
+    <button id="settingsBtn" type="button">進階設定</button>
+    <div id="settingsPanel">
+      <label class="setting-row">
+        <span class="row-head"><span>上下文 tokens</span><span class="val" id="ctxVal">512</span></span>
+        <input id="ctxRange" type="range" min="256" max="2048" step="128" value="512">
+      </label>
+      <label class="setting-row">
+        <span class="row-head"><span>最多生成 tokens</span><span class="val" id="maxTokensVal">192</span></span>
+        <input id="maxTokensRange" type="range" min="32" max="512" step="16" value="192">
+      </label>
+      <label class="setting-row">
+        <span class="row-head"><span>Top-p</span><span class="val" id="topPVal">0.90</span></span>
+        <input id="topPRange" type="range" min="0.10" max="1.00" step="0.05" value="0.90">
+      </label>
+      <label class="setting-row">
+        <span class="row-head"><span>重複懲罰</span><span class="val" id="repeatVal">1.10</span></span>
+        <input id="repeatRange" type="range" min="1.00" max="1.50" step="0.05" value="1.10">
+      </label>
+      <label class="setting-row">
+        <span class="row-head"><span>帶入歷史則數</span><span class="val" id="historyVal">16</span></span>
+        <input id="historyRange" type="range" min="0" max="32" step="2" value="16">
+      </label>
+      <label class="setting-row">
+        <span>量化</span>
+        <select id="quantSelect" aria-label="選擇量化版本">
+          <option value="Q4_K_M">Q4_K_M（約 48 MB）</option>
+          <option value="Q8_0">Q8_0（約 80 MB）</option>
+          <option value="QNVFP4">QNVFP4（約 87 MB）</option>
+          <option value="f32">f32（約 238 MB）</option>
+        </select>
+      </label>
+      <button id="clearDataBtn" type="button">清除對話與設定</button>
+    </div>
+    <div id="ctxInfo">上下文 512 tokens</div>
     <div id="modelState">模型尚未載入</div>
     <button id="loadBtn" type="button">先載入模型（約 48 MB）</button>
     <div id="progressWrap">
@@ -237,10 +293,25 @@ const MODELS = {
 };
 const WASM_URL = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.1.0/esm/wasm/wllama.wasm';
 const COMPAT_WASM_URL = 'https://cdn.jsdelivr.net/npm/@wllama/wllama-compat@4.1.0/wasm/wllama.wasm';
+const QUANTS = {
+  Q4_K_M: 'Q4_K_M',
+  Q8_0: 'Q8_0',
+  QNVFP4: 'QNVFP4',
+  f32: 'f32',
+};
+const DEFAULTS = {
+  temperature: 0,
+  modelVersion: 'v1',
+  quant: 'Q4_K_M',
+  nCtx: 512,
+  maxTokens: 192,
+  topP: 0.9,
+  repeatPenalty: 1.1,
+  maxHistory: 16,
+};
 const EXAMPLES = ['何謂仁？', '何謂道？', '何謂禮？', '何謂義？', '請以文言文介紹你自己。', '如何修身？'];
 const STYLE_HINTS = { '0': 'temperature 0，答覆最穩定', '0.4': 'temperature 0.4，穩定中帶變化', '0.8': 'temperature 0.8，較自由奔放' };
 const LS_KEY = 'classical-chinese-chat-v1';
-const MAX_HISTORY = 16;
 
 const $ = (id) => document.getElementById(id);
 const els = {
@@ -249,6 +320,14 @@ const els = {
   scroll: $('scroll'), input: $('input'), sendBtn: $('sendBtn'),
   loadBtn: $('loadBtn'), modelState: $('modelState'),
   modelSelect: $('modelSelect'), footNote: $('footNote'),
+  ctxInfo: $('ctxInfo'),
+  settingsBtn: $('settingsBtn'), settingsPanel: $('settingsPanel'),
+  ctxRange: $('ctxRange'), ctxVal: $('ctxVal'),
+  maxTokensRange: $('maxTokensRange'), maxTokensVal: $('maxTokensVal'),
+  topPRange: $('topPRange'), topPVal: $('topPVal'),
+  repeatRange: $('repeatRange'), repeatVal: $('repeatVal'),
+  historyRange: $('historyRange'), historyVal: $('historyVal'),
+  quantSelect: $('quantSelect'), clearDataBtn: $('clearDataBtn'),
   progressWrap: $('progressWrap'), progressBar: $('progressBar'), progressText: $('progressText'),
   styleHint: $('styleHint'),
 };
@@ -256,8 +335,14 @@ const els = {
 /* ---------------- state ---------------- */
 let conversations = [];
 let activeId = null;
-let temperature = 0;
-let modelVersion = 'v1';
+let temperature = DEFAULTS.temperature;
+let modelVersion = DEFAULTS.modelVersion;
+let quant = DEFAULTS.quant;
+let nCtx = DEFAULTS.nCtx;
+let maxTokens = DEFAULTS.maxTokens;
+let topP = DEFAULTS.topP;
+let repeatPenalty = DEFAULTS.repeatPenalty;
+let maxHistory = DEFAULTS.maxHistory;
 let generating = false;
 let abortCtl = null;
 
@@ -268,6 +353,12 @@ try {
     activeId = saved.activeId;
     if (typeof saved.temperature === 'number') temperature = saved.temperature;
     if (saved.modelVersion && MODELS[saved.modelVersion]) modelVersion = saved.modelVersion;
+    if (saved.quant && QUANTS[saved.quant]) quant = saved.quant;
+    if (Number.isFinite(saved.nCtx)) nCtx = Math.min(2048, Math.max(256, saved.nCtx));
+    if (Number.isFinite(saved.maxTokens)) maxTokens = Math.min(512, Math.max(32, saved.maxTokens));
+    if (Number.isFinite(saved.topP)) topP = Math.min(1, Math.max(0.1, saved.topP));
+    if (Number.isFinite(saved.repeatPenalty)) repeatPenalty = Math.min(1.5, Math.max(1, saved.repeatPenalty));
+    if (Number.isFinite(saved.maxHistory)) maxHistory = Math.min(32, Math.max(0, saved.maxHistory));
   }
 } catch (e) { /* ignore */ }
 if (!conversations.length) {
@@ -282,7 +373,12 @@ function newConversation() {
 }
 function activeConv() { return conversations.find(c => c.id === activeId); }
 function save() {
-  try { localStorage.setItem(LS_KEY, JSON.stringify({ conversations, activeId, temperature, modelVersion })); } catch (e) { /* ignore */ }
+  try {
+    localStorage.setItem(LS_KEY, JSON.stringify({
+      conversations, activeId, temperature, modelVersion, quant,
+      nCtx, maxTokens, topP, repeatPenalty, maxHistory,
+    }));
+  } catch (e) { /* ignore */ }
 }
 
 /* ---------------- rendering ---------------- */
@@ -400,15 +496,33 @@ function renderStyles() {
 
 function renderModel() {
   els.modelSelect.value = modelVersion;
+  els.quantSelect.value = quant;
+  els.ctxRange.value = nCtx; els.ctxVal.textContent = nCtx;
+  els.maxTokensRange.value = maxTokens; els.maxTokensVal.textContent = maxTokens;
+  els.topPRange.value = topP; els.topPVal.textContent = topP.toFixed(2);
+  els.repeatRange.value = repeatPenalty; els.repeatVal.textContent = repeatPenalty.toFixed(2);
+  els.historyRange.value = maxHistory; els.historyVal.textContent = maxHistory;
   const model = MODELS[modelVersion];
-  els.footNote.textContent = `${model.name} · 74.86M · Q4_K_M · 上下文 1024 tokens · 回覆以文言文寫成`;
+  els.footNote.textContent = `${model.name} · 74.86M · ${quant} · 上下文 ${nCtx} tokens · 回覆以文言文寫成`;
+  els.ctxInfo.textContent = `上下文 ${nCtx} tokens`;
   if (modelReady) {
     els.modelState.textContent = `${model.name} 已載入（瀏覽器端）`;
     els.loadBtn.textContent = '模型已載入';
   } else {
     els.modelState.textContent = '模型尚未載入';
-    els.loadBtn.textContent = '先載入模型（約 48 MB）';
+    els.loadBtn.textContent = `先載入模型（${modelSizeMB()} MB）`;
   }
+}
+
+function modelSizeMB() {
+  return { Q4_K_M: 48, Q8_0: 80, QNVFP4: 87, f32: 238 }[quant] || 48;
+}
+
+function unloadModel() {
+  modelReady = false;
+  modelLoading = null;
+  try { if (wllama && wllama.exit) wllama.exit(); } catch (e) { /* ignore */ }
+  wllama = null;
 }
 
 /* ---------------- drawer ---------------- */
@@ -446,12 +560,10 @@ async function ensureModel() {
       wllama = new Wllama({ default: WASM_URL }, { logger: LoggerWithoutDebug });
       try { wllama.setCompat({ wasm: COMPAT_WASM_URL }); } catch (e) { /* older API */ }
     }
-    const model = MODELS[modelVersion];
-    await wllama.loadModelFromUrl(model.url, {
-      n_ctx: 1024,
+    const url = MODELS[modelVersion].url.replace(/ClassicalChinese-V[12]-Q4_K_M\.gguf$/, `ClassicalChinese-V${modelVersion === 'v1' ? '1' : '2'}-${quant}.gguf`);
+    await wllama.loadModelFromUrl(url, {
+      n_ctx: nCtx,
       n_gpu_layers: 0,
-      rope_scaling_type: 'LLAMA_ROPE_SCALING_TYPE_YARN',
-      yarn_orig_ctx: 512,
       progressCallback: ({ loaded, total }) => setProgress(loaded, total),
     });
     modelReady = true;
@@ -465,7 +577,7 @@ async function ensureModel() {
     els.progressWrap.style.display = 'none';
     els.modelState.textContent = '模型載入失敗';
     els.loadBtn.disabled = false;
-    els.loadBtn.textContent = '重新載入模型（約 48 MB）';
+    els.loadBtn.textContent = `重新載入模型（約 ${modelSizeMB()} MB）`;
     throw e;
   }
 }
@@ -477,16 +589,60 @@ els.modelSelect.addEventListener('change', () => {
   const next = els.modelSelect.value;
   if (!MODELS[next] || next === modelVersion) return;
   modelVersion = next;
-  modelReady = false;
-  modelLoading = null;
-  wllama = null;
+  unloadModel();
   save();
   renderModel();
 });
 
+els.settingsBtn.addEventListener('click', () => {
+  els.settingsPanel.classList.toggle('open');
+});
+
+function bindSetting(input, valEl, apply, format) {
+  input.addEventListener('input', () => {
+    const value = Number(input.value);
+    valEl.textContent = format ? format(value) : value;
+    apply(value);
+    save();
+    renderModel();
+  });
+}
+bindSetting(els.ctxRange, els.ctxVal, (v) => { nCtx = v; if (modelReady) unloadModel(); });
+bindSetting(els.maxTokensRange, els.maxTokensVal, (v) => { maxTokens = v; });
+bindSetting(els.topPRange, els.topPVal, (v) => { topP = v; }, (v) => v.toFixed(2));
+bindSetting(els.repeatRange, els.repeatVal, (v) => { repeatPenalty = v; }, (v) => v.toFixed(2));
+bindSetting(els.historyRange, els.historyVal, (v) => { maxHistory = v; });
+
+els.quantSelect.addEventListener('change', () => {
+  if (generating) { els.quantSelect.value = quant; return; }
+  if (!QUANTS[els.quantSelect.value]) return;
+  quant = els.quantSelect.value;
+  unloadModel();
+  save();
+  renderModel();
+});
+
+els.clearDataBtn.addEventListener('click', () => {
+  if (generating) return;
+  try { localStorage.removeItem(LS_KEY); } catch (e) { /* ignore */ }
+  conversations = [newConversation()];
+  activeId = conversations[0].id;
+  temperature = DEFAULTS.temperature;
+  modelVersion = DEFAULTS.modelVersion;
+  quant = DEFAULTS.quant;
+  nCtx = DEFAULTS.nCtx;
+  maxTokens = DEFAULTS.maxTokens;
+  topP = DEFAULTS.topP;
+  repeatPenalty = DEFAULTS.repeatPenalty;
+  maxHistory = DEFAULTS.maxHistory;
+  unloadModel();
+  save();
+  renderStyles(); renderModel(); renderSidebar(); renderMessages();
+});
+
 /* ---------------- chat ---------------- */
 function buildPrompt(conv) {
-  const recent = conv.messages.slice(-MAX_HISTORY);
+  const recent = maxHistory ? conv.messages.slice(-maxHistory) : [];
   let prompt = '';
   for (const m of recent) {
     if (m.role === 'user') prompt += '問：' + m.content + '\n';
@@ -528,9 +684,10 @@ async function generateReply(conv) {
     await ensureModel();
     await wllama.createCompletion({
       prompt: buildPrompt(conv),
-      max_tokens: 192,
+      max_tokens: maxTokens,
       temperature,
-      top_p: 0.9,
+      top_p: topP,
+      repeat_penalty: repeatPenalty,
       stop: ['\n問：', '\n問:'],
       abortSignal: abortCtl.signal,
       stream: true,
