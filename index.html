@@ -3,6 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<meta http-equiv="Expires" content="0">
 <title>文言文模型聊天</title>
 <meta name="description" content="在瀏覽器中運行 ClassicalChinese-V1 文言文模型，與之對談。">
 <style>
@@ -277,6 +280,9 @@
 
 <script type="module">
 import { Wllama, LoggerWithoutDebug } from 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.1.0/esm/index.js';
+
+const APP_VERSION = '20261230-2';
+const cacheBust = (url) => url + (url.includes('?') ? '&' : '?') + 'v=' + encodeURIComponent(APP_VERSION);
 
 // Text-only variant: wllama loads from a pinned CDN and the model from
 // Hugging Face at runtime, so the repository contains no binary files.
@@ -560,7 +566,7 @@ async function ensureModel() {
       wllama = new Wllama({ default: WASM_URL }, { logger: LoggerWithoutDebug });
       try { wllama.setCompat({ wasm: COMPAT_WASM_URL }); } catch (e) { /* older API */ }
     }
-    const url = MODELS[modelVersion].url.replace(/ClassicalChinese-V[12]-Q4_K_M\.gguf$/, `ClassicalChinese-V${modelVersion === 'v1' ? '1' : '2'}-${quant}.gguf`);
+    const url = cacheBust(MODELS[modelVersion].url.replace(/ClassicalChinese-V[12]-Q4_K_M\.gguf$/, `ClassicalChinese-V${modelVersion === 'v1' ? '1' : '2'}-${quant}.gguf`));
     await wllama.loadModelFromUrl(url, {
       n_ctx: nCtx,
       n_gpu_layers: 0,
@@ -805,6 +811,13 @@ renderModel();
 renderSidebar();
 renderMessages();
 updateSendEnabled();
+
+const params = new URLSearchParams(location.search);
+if (params.get('v') !== APP_VERSION) {
+  const refreshUrl = new URL(location.href);
+  refreshUrl.searchParams.set('v', APP_VERSION);
+  location.replace(refreshUrl.toString());
+}
 </script>
 </body>
 </html>
