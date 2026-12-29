@@ -282,7 +282,7 @@
 <script type="module">
 import { Wllama, LoggerWithoutDebug } from 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.1.0/esm/index.js';
 
-const APP_VERSION = '20261230-4';
+const APP_VERSION = '20261230-5';
 const cacheBust = (url) => url + (url.includes('?') ? '&' : '?') + 'v=' + encodeURIComponent(APP_VERSION);
 
 // Text-only variant: wllama loads from a pinned CDN and the model from
@@ -315,15 +315,15 @@ const EXAMPLES = ['何謂仁？', '何謂道？', '何謂禮？', '何謂義？'
 const LEVELS = {
   low: { temperature: 0, topP: 0.8, maxTokens: 96, repeatPenalty: 1.15, maxHistory: 6 },
   medium: { temperature: 0.4, topP: 0.9, maxTokens: 192, repeatPenalty: 1.10, maxHistory: 12 },
-  high: { temperature: 0.7, topP: 0.95, maxTokens: 320, repeatPenalty: 1.05, maxHistory: 20 },
-  max: { temperature: 1.0, topP: 1.0, maxTokens: 512, repeatPenalty: 1.00, maxHistory: 32 },
+  high: { temperature: 0.55, topP: 0.9, maxTokens: 256, repeatPenalty: 1.08, maxHistory: 16 },
+  max: { temperature: 0.7, topP: 0.9, maxTokens: 384, repeatPenalty: 1.10, maxHistory: 20 },
 };
 const LEVEL_ORDER = ['low', 'medium', 'high', 'max'];
 const STYLE_HINTS = {
   low: 'temperature 0 · top-p 0.8 · 96 tokens · 歷史 6',
   medium: 'temperature 0.4 · top-p 0.9 · 192 tokens · 歷史 12',
-  high: 'temperature 0.7 · top-p 0.95 · 320 tokens · 歷史 20',
-  max: 'temperature 1.0 · top-p 1.0 · 512 tokens · 歷史 32',
+  high: 'temperature 0.55 · top-p 0.9 · 256 tokens · 歷史 16',
+  max: 'temperature 0.7 · top-p 0.9 · 384 tokens · 歷史 20',
 };
 const LS_KEY = 'classical-chinese-chat-v1';
 
@@ -639,8 +639,8 @@ els.clearDataBtn.addEventListener('click', () => {
   try { localStorage.removeItem(LS_KEY); } catch (e) { /* ignore */ }
   Object.assign(LEVELS.low, { temperature: 0, topP: 0.8, maxTokens: 96, repeatPenalty: 1.15, maxHistory: 6 });
   Object.assign(LEVELS.medium, { temperature: 0.4, topP: 0.9, maxTokens: 192, repeatPenalty: 1.10, maxHistory: 12 });
-  Object.assign(LEVELS.high, { temperature: 0.7, topP: 0.95, maxTokens: 320, repeatPenalty: 1.05, maxHistory: 20 });
-  Object.assign(LEVELS.max, { temperature: 1.0, topP: 1.0, maxTokens: 512, repeatPenalty: 1.00, maxHistory: 32 });
+  Object.assign(LEVELS.high, { temperature: 0.55, topP: 0.9, maxTokens: 256, repeatPenalty: 1.08, maxHistory: 16 });
+  Object.assign(LEVELS.max, { temperature: 0.7, topP: 0.9, maxTokens: 384, repeatPenalty: 1.10, maxHistory: 20 });
   conversations = [newConversation()];
   activeId = conversations[0].id;
   level = DEFAULTS.level;
