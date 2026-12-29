@@ -54,6 +54,11 @@
     display:flex; flex-direction:column; gap:4px;
   }
   #modelInfo .name{color:var(--text); font-weight:600; font-size:14px}
+  #modelSelect{
+    margin-top:8px; width:100%; padding:7px 9px; border:1px solid var(--border);
+    border-radius:10px; background:var(--bg); font-size:13.5px; color:var(--text);
+  }
+  #modelSelect:disabled{opacity:.55; cursor:default}
   #loadBtn{
     margin-top:8px; padding:8px 10px; border:1px solid var(--border); border-radius:10px;
     font-size:13.5px; text-align:center; background:var(--bg);
@@ -161,8 +166,12 @@
   <button id="newChat" type="button"><span aria-hidden="true">✎</span> 新對話</button>
   <div id="convList"></div>
   <div id="modelInfo">
-    <div class="name">ClassicalChinese-V1</div>
+    <div class="name">ClassicalChinese</div>
     <div>74.86M 參數 · Q4_K_M</div>
+    <select id="modelSelect" aria-label="選擇模型版本">
+      <option value="v1">V1 · ClassicalChinese-V1</option>
+      <option value="v2">V2 · ClassicalChinese-V2</option>
+    </select>
     <div>上下文 1024 tokens（有效上限 512）</div>
     <div id="modelState">模型尚未載入</div>
     <button id="loadBtn" type="button">先載入模型（約 48 MB）</button>
@@ -216,7 +225,16 @@ import { Wllama, LoggerWithoutDebug } from 'https://cdn.jsdelivr.net/npm/@wllama
 // Text-only variant: wllama loads from a pinned CDN and the model from
 // Hugging Face at runtime, so the repository contains no binary files.
 // GitHub Pages sends no restrictive CSP, and both hosts serve CORS headers.
-const MODEL_URL = 'https://huggingface.co/collapse-python/ClassicalChinese-V1/resolve/main/ClassicalChinese-v4-Q4_K_M.gguf';
+const MODELS = {
+  v1: {
+    name: 'ClassicalChinese-V1',
+    url: 'https://huggingface.co/collapse-python/ClassicalChinese-v1-GGUF/resolve/main/ClassicalChinese-V1-Q4_K_M.gguf',
+  },
+  v2: {
+    name: 'ClassicalChinese-V2',
+    url: 'https://huggingface.co/collapse-python/ClassicalChinese-v2-GGUF/resolve/main/ClassicalChinese-V2-Q4_K_M.gguf',
+  },
+};
 const WASM_URL = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.1.0/esm/wasm/wllama.wasm';
 const COMPAT_WASM_URL = 'https://cdn.jsdelivr.net/npm/@wllama/wllama-compat@4.1.0/wasm/wllama.wasm';
 const EXAMPLES = ['何謂仁？', '何謂道？', '何謂禮？', '何謂義？', '請以文言文介紹你自己。', '如何修身？'];
@@ -230,6 +248,7 @@ const els = {
   empty: $('empty'), examples: $('examples'), messages: $('messages'),
   scroll: $('scroll'), input: $('input'), sendBtn: $('sendBtn'),
   loadBtn: $('loadBtn'), modelState: $('modelState'),
+  modelSelect: $('modelSelect'), footNote: $('footNote'),
   progressWrap: $('progressWrap'), progressBar: $('progressBar'), progressText: $('progressText'),
   styleHint: $('styleHint'),
 };
@@ -238,6 +257,7 @@ const els = {
 let conversations = [];
 let activeId = null;
 let temperature = 0;
+let modelVersion = 'v1';
 let generating = false;
 let abortCtl = null;
 
@@ -247,6 +267,7 @@ try {
     conversations = saved.conversations;
     activeId = saved.activeId;
     if (typeof saved.temperature === 'number') temperature = saved.temperature;
+    if (saved.modelVersion && MODELS[saved.modelVersion]) modelVersion = saved.modelVersion;
   }
 } catch (e) { /* ignore */ }
 if (!conversations.length) {
@@ -261,7 +282,7 @@ function newConversation() {
 }
 function activeConv() { return conversations.find(c => c.id === activeId); }
 function save() {
-  try { localStorage.setItem(LS_KEY, JSON.stringify({ conversations, activeId, temperature })); } catch (e) { /* ignore */ }
+  try { localStorage.setItem(LS_KEY, JSON.stringify({ conversations, activeId, temperature, modelVersion })); } catch (e) { /* ignore */ }
 }
 
 /* ---------------- rendering ---------------- */
@@ -377,6 +398,19 @@ function renderStyles() {
   els.styleHint.textContent = STYLE_HINTS[String(temperature)] || '';
 }
 
+function renderModel() {
+  els.modelSelect.value = modelVersion;
+  const model = MODELS[modelVersion];
+  els.footNote.textContent = `${model.name} · 74.86M · Q4_K_M · 上下文 1024 tokens · 回覆以文言文寫成`;
+  if (modelReady) {
+    els.modelState.textContent = `${model.name} 已載入（瀏覽器端）`;
+    els.loadBtn.textContent = '模型已載入';
+  } else {
+    els.modelState.textContent = '模型尚未載入';
+    els.loadBtn.textContent = '先載入模型（約 48 MB）';
+  }
+}
+
 /* ---------------- drawer ---------------- */
 function closeDrawer() {
   els.sidebar.classList.remove('open');
@@ -412,7 +446,8 @@ async function ensureModel() {
       wllama = new Wllama({ default: WASM_URL }, { logger: LoggerWithoutDebug });
       try { wllama.setCompat({ wasm: COMPAT_WASM_URL }); } catch (e) { /* older API */ }
     }
-    await wllama.loadModelFromUrl(MODEL_URL, {
+    const model = MODELS[modelVersion];
+    await wllama.loadModelFromUrl(model.url, {
       n_ctx: 1024,
       n_gpu_layers: 0,
       rope_scaling_type: 'LLAMA_ROPE_SCALING_TYPE_YARN',
@@ -421,8 +456,7 @@ async function ensureModel() {
     });
     modelReady = true;
     els.progressWrap.style.display = 'none';
-    els.modelState.textContent = '模型已載入（瀏覽器端）';
-    els.loadBtn.textContent = '模型已載入';
+    renderModel();
   })();
   try {
     await modelLoading;
@@ -437,6 +471,18 @@ async function ensureModel() {
 }
 
 els.loadBtn.addEventListener('click', () => { ensureModel().catch(() => {}); });
+
+els.modelSelect.addEventListener('change', () => {
+  if (generating) { els.modelSelect.value = modelVersion; return; }
+  const next = els.modelSelect.value;
+  if (!MODELS[next] || next === modelVersion) return;
+  modelVersion = next;
+  modelReady = false;
+  modelLoading = null;
+  wllama = null;
+  save();
+  renderModel();
+});
 
 /* ---------------- chat ---------------- */
 function buildPrompt(conv) {
@@ -598,6 +644,7 @@ document.querySelectorAll('.style-btn').forEach(btn => {
 /* ---------------- init ---------------- */
 renderExamples();
 renderStyles();
+renderModel();
 renderSidebar();
 renderMessages();
 updateSendEnabled();
