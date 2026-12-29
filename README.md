@@ -1,2 +1,35 @@
-# classical-chinese-chat
-classical-chinese-chat
+# 文言文模型聊天（GitHub Pages 版）
+
+在瀏覽器中運行 [ClassicalChinese-V1](https://huggingface.co/collapse-python/ClassicalChinese-V1) 文言文模型，與之對談。模型推論完全在訪客的瀏覽器裡完成（[wllama](https://github.com/ngxson/wllama)，即 llama.cpp 的 WebAssembly 版），不需要任何後端伺服器，對話紀錄只保存在訪客自己的瀏覽器（localStorage）。
+
+這個 repository 只包含文字檔案（`index.html`、`README.md`、`.nojekyll`），沒有任何 binary。執行時，瀏覽器會從外部載入：
+
+- **wllama 4.1.0**（JS 與 WebAssembly，含 Safari / iPhone 相容版）— 從 jsDelivr CDN 載入，版本已固定：
+  - `https://cdn.jsdelivr.net/npm/@wllama/wllama@4.1.0/esm/index.js`
+  - `https://cdn.jsdelivr.net/npm/@wllama/wllama@4.1.0/esm/wasm/wllama.wasm`
+  - `https://cdn.jsdelivr.net/npm/@wllama/wllama-compat@4.1.0/wasm/wllama.wasm`
+- **模型權重** ClassicalChinese-v4-Q4_K_M.gguf（約 48 MB）— 從 Hugging Face 載入：
+  - `https://huggingface.co/collapse-python/ClassicalChinese-V1/resolve/main/ClassicalChinese-v4-Q4_K_M.gguf`
+
+GitHub Pages 不會送出限制性的 CSP，jsDelivr 與 Hugging Face 也都提供 CORS 標頭，所以跨來源載入可以正常運作。第一次發問會下載約 48 MB 模型並顯示進度，之後由瀏覽器快取（OPFS），再次開啟載入較快。
+
+## 部署到 GitHub Pages
+
+1. 把 `index.html`、`README.md`、`.nojekyll` 三個檔案放到 repository 的 `main` 分支根目錄。
+2. 到 repository 的 **Settings → Pages**，在 **Build and deployment** 選擇 **Deploy from a branch**，分支選 `main`、資料夾選 `/ (root)`，按 Save。
+3. 等一兩分鐘，網站會出現在 `https://<你的帳號>.github.io/<repo 名稱>/`。
+
+頁面本身不依賴相對路徑的資產，所以放在 project site 的子路徑（`/<repo>/`）下也能正常運作。
+
+## 使用說明
+
+- 第一次發問（或按側欄「先載入模型」）會下載約 48 MB 模型，之後使用快取。
+- 上下文設定 1024 tokens（YaRN RoPE 外推），最多帶入最近 16 則對話歷史。模型原生訓練上下文為 512，llama.cpp 的 server 層會把有效上下文封頂在 512，長對話後段品質也可能下降。
+- 三種文風：嚴謹（temperature 0）、平衡（0.4）、放達（0.8）。
+- 答覆串流顯示，可中途停止；新對話不需確認。
+- GitHub Pages 無法設定 COOP/COEP 標頭，所以多執行緒不可用，推論以單執行緒 CPU 運行；這個模型只有 74.86M 參數，一般裝置仍可流暢生成。速度依訪客裝置而定。
+
+## 授權
+
+- 模型 ClassicalChinese-V1 採 **AGPL-3.0** 授權，來源：https://huggingface.co/collapse-python/ClassicalChinese-V1 。再散布或修改時請遵守 AGPL-3.0 條款。本 repository 不散布模型權重，權重於執行時自 Hugging Face 載入。
+- wllama 採 MIT 授權，於執行時自 jsDelivr CDN 載入。

@@ -1,0 +1,606 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>文言文模型聊天</title>
+<meta name="description" content="在瀏覽器中運行 ClassicalChinese-V1 文言文模型，與之對談。">
+<style>
+  :root{
+    --bg:#ffffff; --sidebar:#f4f4f4; --sidebar-hover:#e9e9e9; --sidebar-active:#e2e2e2;
+    --text:#1a1a1a; --muted:#6b6b6b; --border:#e3e3e3; --bubble:#f0f0f0;
+    --input-bg:#ffffff; --accent:#1a1a1a; --accent-text:#ffffff; --card:#fafafa;
+    --shadow:0 2px 12px rgba(0,0,0,.08);
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#212121; --sidebar:#171717; --sidebar-hover:#262626; --sidebar-active:#2f2f2f;
+      --text:#ececec; --muted:#a3a3a3; --border:#333333; --bubble:#2f2f2f;
+      --input-bg:#2a2a2a; --accent:#ececec; --accent-text:#171717; --card:#262626;
+      --shadow:0 2px 12px rgba(0,0,0,.4);
+    }
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0}
+  body{
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;
+    background:var(--bg); color:var(--text); display:flex; overflow:hidden;
+  }
+  button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
+  /* ---------- sidebar ---------- */
+  #sidebar{
+    width:264px; flex:0 0 264px; background:var(--sidebar); display:flex; flex-direction:column;
+    padding:12px 10px; gap:6px; z-index:30;
+  }
+  #newChat{
+    display:flex; align-items:center; gap:8px; width:100%; text-align:left;
+    padding:9px 10px; border-radius:10px; font-size:14.5px;
+  }
+  #newChat:hover{background:var(--sidebar-hover)}
+  #convList{flex:1; overflow-y:auto; display:flex; flex-direction:column; gap:2px; margin-top:6px}
+  .conv-item{
+    display:flex; align-items:center; gap:6px; padding:8px 10px; border-radius:10px;
+    font-size:14px; cursor:pointer; white-space:nowrap;
+  }
+  .conv-item:hover{background:var(--sidebar-hover)}
+  .conv-item.active{background:var(--sidebar-active)}
+  .conv-item .title{flex:1; overflow:hidden; text-overflow:ellipsis}
+  .conv-item .del{opacity:0; color:var(--muted); padding:2px 5px; border-radius:6px; font-size:13px}
+  .conv-item:hover .del{opacity:1}
+  .conv-item .del:hover{color:var(--text)}
+  .conv-empty{color:var(--muted); font-size:13px; padding:8px 10px}
+  #modelInfo{
+    border-top:1px solid var(--border); padding:12px 10px 4px; font-size:13px; color:var(--muted);
+    display:flex; flex-direction:column; gap:4px;
+  }
+  #modelInfo .name{color:var(--text); font-weight:600; font-size:14px}
+  #loadBtn{
+    margin-top:8px; padding:8px 10px; border:1px solid var(--border); border-radius:10px;
+    font-size:13.5px; text-align:center; background:var(--bg);
+  }
+  #loadBtn:hover{background:var(--sidebar-hover)}
+  #loadBtn:disabled{opacity:.55; cursor:default}
+  #progressWrap{display:none; margin-top:8px}
+  #progressBarOuter{height:6px; border-radius:3px; background:var(--border); overflow:hidden}
+  #progressBar{height:100%; width:0%; background:var(--accent); transition:width .2s}
+  #progressText{font-size:12px; margin-top:5px}
+  #overlay{display:none}
+  /* ---------- main ---------- */
+  #main{flex:1; display:flex; flex-direction:column; min-width:0}
+  #topbar{
+    display:flex; align-items:center; gap:10px; padding:10px 16px; min-height:52px;
+  }
+  #menuBtn{display:none; font-size:20px; padding:6px 8px; border-radius:8px}
+  #menuBtn:hover{background:var(--sidebar-hover)}
+  #topTitle{font-weight:600; font-size:16px}
+  #topSub{color:var(--muted); font-size:13px}
+  #scroll{flex:1; overflow-y:auto}
+  #column{max-width:768px; margin:0 auto; padding:12px 20px 32px}
+  /* empty state */
+  #empty{padding-top:9vh; text-align:center}
+  #empty h1{font-size:28px; font-weight:600; margin:0 0 8px}
+  #empty p{color:var(--muted); margin:0 0 28px; font-size:14.5px; line-height:1.6}
+  #examples{
+    display:grid; grid-template-columns:1fr 1fr; gap:10px; text-align:left;
+  }
+  .example{
+    border:1px solid var(--border); border-radius:14px; padding:14px 16px; font-size:15px;
+    background:var(--card); text-align:left; line-height:1.5;
+  }
+  .example:hover{background:var(--sidebar-hover)}
+  /* messages */
+  .msg-user{display:flex; justify-content:flex-end; margin:18px 0}
+  .msg-user .bubble{
+    background:var(--bubble); border-radius:20px; padding:10px 16px; max-width:78%;
+    white-space:pre-wrap; word-break:break-word; line-height:1.65; font-size:16px;
+  }
+  .msg-assistant{margin:18px 0; font-size:16.5px; line-height:1.85; white-space:pre-wrap; word-break:break-word}
+  .msg-assistant .cursor{display:inline-block; width:8px; height:1em; vertical-align:-2px;
+    background:var(--muted); animation:blink 1s steps(1) infinite}
+  @keyframes blink{50%{opacity:0}}
+  .msg-meta{
+    display:flex; align-items:center; gap:12px; margin-top:6px;
+    color:var(--muted); font-size:12.5px;
+  }
+  .msg-meta button{color:var(--muted); font-size:12.5px; padding:3px 6px; border-radius:6px}
+  .msg-meta button:hover{background:var(--sidebar-hover); color:var(--text)}
+  .msg-error{color:#c0392b; font-size:14.5px; margin:14px 0; line-height:1.6}
+  @media (prefers-color-scheme: dark){ .msg-error{color:#e07a6a} }
+  .msg-error button{border:1px solid var(--border); border-radius:8px; padding:4px 12px; margin-left:8px; font-size:13px}
+  /* composer */
+  #composerWrap{padding:8px 20px calc(14px + env(safe-area-inset-bottom))}
+  #composer{max-width:768px; margin:0 auto}
+  #styleRow{display:flex; align-items:center; gap:6px; margin-bottom:8px}
+  .style-btn{
+    padding:5px 14px; border-radius:999px; border:1px solid var(--border);
+    font-size:13px; color:var(--muted); background:var(--bg);
+  }
+  .style-btn.active{background:var(--accent); color:var(--accent-text); border-color:var(--accent)}
+  #styleHint{color:var(--muted); font-size:12.5px; margin-left:4px}
+  #inputBox{
+    display:flex; align-items:flex-end; gap:8px; background:var(--input-bg);
+    border:1px solid var(--border); border-radius:26px; padding:8px 8px 8px 20px;
+    box-shadow:var(--shadow);
+  }
+  #input{
+    flex:1; border:none; outline:none; resize:none; background:transparent; color:var(--text);
+    font:inherit; font-size:16px; line-height:1.55; max-height:180px; padding:6px 0;
+  }
+  #sendBtn{
+    flex:0 0 38px; width:38px; height:38px; border-radius:50%;
+    background:var(--accent); color:var(--accent-text);
+    display:flex; align-items:center; justify-content:center; font-size:17px;
+  }
+  #sendBtn:disabled{opacity:.35; cursor:default}
+  #footNote{text-align:center; color:var(--muted); font-size:12px; margin-top:9px}
+  /* mobile */
+  @media (max-width:760px){
+    #sidebar{
+      position:fixed; top:0; bottom:0; left:0; transform:translateX(-100%);
+      transition:transform .25s ease; box-shadow:var(--shadow);
+    }
+    #sidebar.open{transform:none}
+    #overlay{
+      display:block; position:fixed; inset:0; background:rgba(0,0,0,.4); z-index:20;
+      opacity:0; pointer-events:none; transition:opacity .25s;
+    }
+    #overlay.show{opacity:1; pointer-events:auto}
+    #menuBtn{display:block}
+    #examples{grid-template-columns:1fr}
+    #column{padding:8px 16px 24px}
+    #composerWrap{padding-left:12px; padding-right:12px}
+    .msg-user .bubble{max-width:88%}
+  }
+</style>
+</head>
+<body>
+
+<div id="overlay"></div>
+
+<aside id="sidebar">
+  <button id="newChat" type="button"><span aria-hidden="true">✎</span> 新對話</button>
+  <div id="convList"></div>
+  <div id="modelInfo">
+    <div class="name">ClassicalChinese-V1</div>
+    <div>74.86M 參數 · Q4_K_M</div>
+    <div>上下文 1024 tokens（有效上限 512）</div>
+    <div id="modelState">模型尚未載入</div>
+    <button id="loadBtn" type="button">先載入模型（約 48 MB）</button>
+    <div id="progressWrap">
+      <div id="progressBarOuter"><div id="progressBar"></div></div>
+      <div id="progressText"></div>
+    </div>
+  </div>
+</aside>
+
+<main id="main">
+  <div id="topbar">
+    <button id="menuBtn" type="button" aria-label="開啟側欄">☰</button>
+    <div>
+      <span id="topTitle">文言文模型聊天</span>
+      <span id="topSub"> · 瀏覽器端運行</span>
+    </div>
+  </div>
+
+  <div id="scroll">
+    <div id="column">
+      <div id="empty">
+        <h1>與文言文模型對談</h1>
+        <p>模型在你的瀏覽器裡運行，第一次發問需載入約 48 MB，之後使用快取。<br>對話紀錄只保存在你的瀏覽器。</p>
+        <div id="examples"></div>
+      </div>
+      <div id="messages"></div>
+    </div>
+  </div>
+
+  <div id="composerWrap">
+    <div id="composer">
+      <div id="styleRow" role="group" aria-label="文風">
+        <button class="style-btn" type="button" data-temp="0">嚴謹</button>
+        <button class="style-btn" type="button" data-temp="0.4">平衡</button>
+        <button class="style-btn" type="button" data-temp="0.8">放達</button>
+        <span id="styleHint"></span>
+      </div>
+      <div id="inputBox">
+        <textarea id="input" rows="1" placeholder="問模型一個問題…" aria-label="輸入問題"></textarea>
+        <button id="sendBtn" type="button" aria-label="送出">↑</button>
+      </div>
+      <div id="footNote">ClassicalChinese-V1 · 74.86M · Q4_K_M · 上下文 1024 tokens · 回覆以文言文寫成</div>
+    </div>
+  </div>
+</main>
+
+<script type="module">
+import { Wllama, LoggerWithoutDebug } from 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.1.0/esm/index.js';
+
+// Text-only variant: wllama loads from a pinned CDN and the model from
+// Hugging Face at runtime, so the repository contains no binary files.
+// GitHub Pages sends no restrictive CSP, and both hosts serve CORS headers.
+const MODEL_URL = 'https://huggingface.co/collapse-python/ClassicalChinese-V1/resolve/main/ClassicalChinese-v4-Q4_K_M.gguf';
+const WASM_URL = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.1.0/esm/wasm/wllama.wasm';
+const COMPAT_WASM_URL = 'https://cdn.jsdelivr.net/npm/@wllama/wllama-compat@4.1.0/wasm/wllama.wasm';
+const EXAMPLES = ['何謂仁？', '何謂道？', '何謂禮？', '何謂義？', '請以文言文介紹你自己。', '如何修身？'];
+const STYLE_HINTS = { '0': 'temperature 0，答覆最穩定', '0.4': 'temperature 0.4，穩定中帶變化', '0.8': 'temperature 0.8，較自由奔放' };
+const LS_KEY = 'classical-chinese-chat-v1';
+const MAX_HISTORY = 16;
+
+const $ = (id) => document.getElementById(id);
+const els = {
+  sidebar: $('sidebar'), overlay: $('overlay'), convList: $('convList'),
+  empty: $('empty'), examples: $('examples'), messages: $('messages'),
+  scroll: $('scroll'), input: $('input'), sendBtn: $('sendBtn'),
+  loadBtn: $('loadBtn'), modelState: $('modelState'),
+  progressWrap: $('progressWrap'), progressBar: $('progressBar'), progressText: $('progressText'),
+  styleHint: $('styleHint'),
+};
+
+/* ---------------- state ---------------- */
+let conversations = [];
+let activeId = null;
+let temperature = 0;
+let generating = false;
+let abortCtl = null;
+
+try {
+  const saved = JSON.parse(localStorage.getItem(LS_KEY) || 'null');
+  if (saved && Array.isArray(saved.conversations)) {
+    conversations = saved.conversations;
+    activeId = saved.activeId;
+    if (typeof saved.temperature === 'number') temperature = saved.temperature;
+  }
+} catch (e) { /* ignore */ }
+if (!conversations.length) {
+  const c = newConversation();
+  conversations = [c];
+  activeId = c.id;
+}
+if (!conversations.some(c => c.id === activeId)) activeId = conversations[0].id;
+
+function newConversation() {
+  return { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 7), title: '新對話', messages: [] };
+}
+function activeConv() { return conversations.find(c => c.id === activeId); }
+function save() {
+  try { localStorage.setItem(LS_KEY, JSON.stringify({ conversations, activeId, temperature })); } catch (e) { /* ignore */ }
+}
+
+/* ---------------- rendering ---------------- */
+function renderSidebar() {
+  els.convList.innerHTML = '';
+  const withMsgs = conversations.filter(c => c.messages.length);
+  if (!withMsgs.length && !activeConv().messages.length && conversations.length <= 1) {
+    // only the fresh empty conversation: show just the hint
+    const d0 = document.createElement('div');
+    d0.className = 'conv-empty';
+    d0.textContent = '尚無對話紀錄';
+    els.convList.appendChild(d0);
+    return;
+  }
+  if (!withMsgs.length) {
+    const d = document.createElement('div');
+    d.className = 'conv-empty';
+    d.textContent = '尚無對話紀錄';
+    els.convList.appendChild(d);
+  }
+  for (const c of conversations) {
+    if (!c.messages.length && c.id !== activeId) continue;
+    const item = document.createElement('div');
+    item.className = 'conv-item' + (c.id === activeId ? ' active' : '');
+    const title = document.createElement('span');
+    title.className = 'title';
+    title.textContent = c.title;
+    const del = document.createElement('button');
+    del.className = 'del';
+    del.type = 'button';
+    del.textContent = '✕';
+    del.title = '刪除此對話';
+    del.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      conversations = conversations.filter(x => x.id !== c.id);
+      if (!conversations.length) conversations = [newConversation()];
+      if (activeId === c.id) activeId = conversations[0].id;
+      save(); renderSidebar(); renderMessages();
+    });
+    item.append(title, del);
+    item.addEventListener('click', () => {
+      if (generating) return;
+      activeId = c.id;
+      save(); renderSidebar(); renderMessages(); closeDrawer();
+    });
+    els.convList.appendChild(item);
+  }
+}
+
+function scrollToBottom() { els.scroll.scrollTop = els.scroll.scrollHeight; }
+
+function metaRow(msg) {
+  const meta = document.createElement('div');
+  meta.className = 'msg-meta';
+  const copy = document.createElement('button');
+  copy.type = 'button';
+  copy.textContent = '複製';
+  copy.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(msg.content); copy.textContent = '已複製'; }
+    catch (e) { copy.textContent = '複製失敗'; }
+    setTimeout(() => { copy.textContent = '複製'; }, 1500);
+  });
+  meta.appendChild(copy);
+  if (msg.tokens) {
+    const s = document.createElement('span');
+    s.textContent = msg.tokens + ' tokens' + (msg.speed ? ' · 約 ' + Math.round(msg.speed) + ' tokens/s' : '');
+    meta.appendChild(s);
+  }
+  return meta;
+}
+
+function renderMessages() {
+  const conv = activeConv();
+  els.messages.innerHTML = '';
+  els.empty.style.display = conv.messages.length ? 'none' : '';
+  for (const m of conv.messages) {
+    if (m.role === 'user') {
+      const wrap = document.createElement('div');
+      wrap.className = 'msg-user';
+      const b = document.createElement('div');
+      b.className = 'bubble';
+      b.textContent = m.content;
+      wrap.appendChild(b);
+      els.messages.appendChild(wrap);
+    } else {
+      const wrap = document.createElement('div');
+      const body = document.createElement('div');
+      body.className = 'msg-assistant';
+      body.textContent = m.content;
+      wrap.append(body, metaRow(m));
+      els.messages.appendChild(wrap);
+    }
+  }
+  scrollToBottom();
+}
+
+function renderExamples() {
+  els.examples.innerHTML = '';
+  for (const q of EXAMPLES) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'example';
+    b.textContent = q;
+    b.addEventListener('click', () => { if (!generating) send(q); });
+    els.examples.appendChild(b);
+  }
+}
+
+function renderStyles() {
+  document.querySelectorAll('.style-btn').forEach(btn => {
+    btn.classList.toggle('active', parseFloat(btn.dataset.temp) === temperature);
+  });
+  els.styleHint.textContent = STYLE_HINTS[String(temperature)] || '';
+}
+
+/* ---------------- drawer ---------------- */
+function closeDrawer() {
+  els.sidebar.classList.remove('open');
+  els.overlay.classList.remove('show');
+}
+$('menuBtn').addEventListener('click', () => {
+  els.sidebar.classList.add('open');
+  els.overlay.classList.add('show');
+});
+els.overlay.addEventListener('click', closeDrawer);
+
+/* ---------------- model ---------------- */
+let wllama = null;
+let modelReady = false;
+let modelLoading = null;
+
+function setProgress(loaded, total) {
+  els.progressWrap.style.display = 'block';
+  const pct = total ? Math.min(100, Math.round(loaded / total * 100)) : 0;
+  els.progressBar.style.width = pct + '%';
+  els.progressText.textContent = '載入模型中… ' + (loaded / 1048576).toFixed(1) +
+    (total ? ' / ' + (total / 1048576).toFixed(1) + ' MB（' + pct + '%）' : ' MB');
+}
+
+async function ensureModel() {
+  if (modelReady) return;
+  if (modelLoading) return modelLoading;
+  modelLoading = (async () => {
+    els.loadBtn.disabled = true;
+    els.modelState.textContent = '模型載入中…';
+    setProgress(0, 0);
+    if (!wllama) {
+      wllama = new Wllama({ default: WASM_URL }, { logger: LoggerWithoutDebug });
+      try { wllama.setCompat({ wasm: COMPAT_WASM_URL }); } catch (e) { /* older API */ }
+    }
+    await wllama.loadModelFromUrl(MODEL_URL, {
+      n_ctx: 1024,
+      n_gpu_layers: 0,
+      rope_scaling_type: 'LLAMA_ROPE_SCALING_TYPE_YARN',
+      yarn_orig_ctx: 512,
+      progressCallback: ({ loaded, total }) => setProgress(loaded, total),
+    });
+    modelReady = true;
+    els.progressWrap.style.display = 'none';
+    els.modelState.textContent = '模型已載入（瀏覽器端）';
+    els.loadBtn.textContent = '模型已載入';
+  })();
+  try {
+    await modelLoading;
+  } catch (e) {
+    modelLoading = null;
+    els.progressWrap.style.display = 'none';
+    els.modelState.textContent = '模型載入失敗';
+    els.loadBtn.disabled = false;
+    els.loadBtn.textContent = '重新載入模型（約 48 MB）';
+    throw e;
+  }
+}
+
+els.loadBtn.addEventListener('click', () => { ensureModel().catch(() => {}); });
+
+/* ---------------- chat ---------------- */
+function buildPrompt(conv) {
+  const recent = conv.messages.slice(-MAX_HISTORY);
+  let prompt = '';
+  for (const m of recent) {
+    if (m.role === 'user') prompt += '問：' + m.content + '\n';
+    else prompt += '答：' + m.content + '\n';
+  }
+  prompt += '答：';
+  return prompt;
+}
+
+function setGenerating(on) {
+  generating = on;
+  els.sendBtn.textContent = on ? '■' : '↑';
+  els.sendBtn.setAttribute('aria-label', on ? '停止生成' : '送出');
+  els.sendBtn.disabled = false;
+  updateSendEnabled();
+}
+function updateSendEnabled() {
+  if (!generating) els.sendBtn.disabled = !els.input.value.trim();
+}
+
+async function generateReply(conv) {
+  const wrap = document.createElement('div');
+  const body = document.createElement('div');
+  body.className = 'msg-assistant';
+  const textSpan = document.createElement('span');
+  const cursor = document.createElement('span');
+  cursor.className = 'cursor';
+  body.append(textSpan, cursor);
+  wrap.appendChild(body);
+  els.messages.appendChild(wrap);
+  scrollToBottom();
+
+  abortCtl = new AbortController();
+  let text = '';
+  let tokens = 0;
+  let speed = 0;
+  const t0 = performance.now();
+  try {
+    await ensureModel();
+    await wllama.createCompletion({
+      prompt: buildPrompt(conv),
+      max_tokens: 192,
+      temperature,
+      top_p: 0.9,
+      stop: ['\n問：', '\n問:'],
+      abortSignal: abortCtl.signal,
+      stream: true,
+      onData: (chunk) => {
+        const piece = chunk.choices && chunk.choices[0] ? chunk.choices[0].text : '';
+        if (piece) {
+          text += piece;
+          textSpan.textContent = text.replace(/^\s+/, '');
+          scrollToBottom();
+        }
+        if (chunk.usage && chunk.usage.completion_tokens) tokens = chunk.usage.completion_tokens;
+        if (chunk.timings) {
+          if (chunk.timings.predicted_n) tokens = chunk.timings.predicted_n;
+          if (chunk.timings.predicted_per_second) speed = chunk.timings.predicted_per_second;
+        }
+      },
+    });
+  } catch (e) {
+    cursor.remove();
+    const aborted = abortCtl.signal.aborted || (e && e.name === 'AbortError');
+    if (!aborted) {
+      wrap.remove();
+      throw e;
+    }
+  }
+  cursor.remove();
+  const clean = text.trim();
+  if (!speed && tokens) {
+    const secs = (performance.now() - t0) / 1000;
+    if (secs > 0) speed = tokens / secs;
+  }
+  const msg = { role: 'assistant', content: clean || '（無答覆）', tokens, speed };
+  conv.messages.push(msg);
+  save();
+  body.textContent = msg.content;
+  wrap.appendChild(metaRow(msg));
+  scrollToBottom();
+}
+
+async function send(raw) {
+  const text = (raw != null ? raw : els.input.value).trim();
+  if (!text || generating) return;
+  const conv = activeConv();
+  conv.messages.push({ role: 'user', content: text });
+  if (conv.title === '新對話') conv.title = text.slice(0, 24);
+  els.input.value = '';
+  autoGrow();
+  save(); renderSidebar(); renderMessages();
+  setGenerating(true);
+  try {
+    await generateReply(conv);
+  } catch (e) {
+    const err = document.createElement('div');
+    err.className = 'msg-error';
+    err.textContent = '模型未能應答，請檢查網路後重試。';
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.textContent = '重新生成答覆';
+    retry.addEventListener('click', async () => {
+      if (generating) return;
+      err.remove();
+      setGenerating(true);
+      try { await generateReply(conv); }
+      catch (e2) { err.textContent = '模型仍未能應答，請稍後再試。'; els.messages.appendChild(err); }
+      setGenerating(false);
+    });
+    err.appendChild(retry);
+    els.messages.appendChild(err);
+    scrollToBottom();
+  }
+  setGenerating(false);
+  els.input.focus();
+}
+
+els.sendBtn.addEventListener('click', () => {
+  if (generating) { if (abortCtl) abortCtl.abort(); }
+  else send();
+});
+els.input.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) {
+    ev.preventDefault();
+    if (!generating) send();
+  }
+});
+function autoGrow() {
+  els.input.style.height = 'auto';
+  els.input.style.height = Math.min(180, els.input.scrollHeight) + 'px';
+  updateSendEnabled();
+}
+els.input.addEventListener('input', autoGrow);
+
+$('newChat').addEventListener('click', () => {
+  if (generating) return;
+  const cur = activeConv();
+  if (cur.messages.length) {
+    const c = newConversation();
+    conversations.unshift(c);
+    activeId = c.id;
+  }
+  save(); renderSidebar(); renderMessages(); closeDrawer();
+  els.input.focus();
+});
+
+document.querySelectorAll('.style-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    temperature = parseFloat(btn.dataset.temp);
+    save(); renderStyles();
+  });
+});
+
+/* ---------------- init ---------------- */
+renderExamples();
+renderStyles();
+renderSidebar();
+renderMessages();
+updateSendEnabled();
+</script>
+</body>
+</html>
