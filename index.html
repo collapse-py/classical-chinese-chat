@@ -197,6 +197,7 @@
     <select id="modelSelect" aria-label="選擇模型版本">
       <option value="v1">V1 · ClassicalChinese-V1</option>
       <option value="v2">V2 · ClassicalChinese-V2</option>
+      <option value="v3">V3 · ClassicalChinese-V3</option>
     </select>
     <button id="settingsBtn" type="button">進階設定</button>
     <div id="settingsPanel">
@@ -282,7 +283,7 @@
 <script type="module">
 import { Wllama, LoggerWithoutDebug } from 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.1.0/esm/index.js';
 
-const APP_VERSION = '20261230-5';
+const APP_VERSION = '20261230-6';
 const cacheBust = (url) => url + (url.includes('?') ? '&' : '?') + 'v=' + encodeURIComponent(APP_VERSION);
 
 // Text-only variant: wllama loads from a pinned CDN and the model from
@@ -296,6 +297,10 @@ const MODELS = {
   v2: {
     name: 'ClassicalChinese-V2',
     url: 'https://huggingface.co/collapse-python/ClassicalChinese-v2-GGUF/resolve/main/ClassicalChinese-V2-Q4_K_M.gguf',
+  },
+  v3: {
+    name: 'ClassicalChinese-V3',
+    url: 'https://huggingface.co/collapse-python/ClassicalChinese-v3-GGUF/resolve/main/ClassicalChinese-V3-Q4_K_M.gguf',
   },
 };
 const WASM_URL = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.1.0/esm/wasm/wllama.wasm';
@@ -327,23 +332,23 @@ const STYLE_HINTS = {
 };
 const LS_KEY = 'classical-chinese-chat-v1';
 
-const $ = (id) => document.getElementById(id);
+const \$ = (id) => document.getElementById(id);
 const els = {
-  sidebar: $('sidebar'), overlay: $('overlay'), convList: $('convList'),
-  empty: $('empty'), examples: $('examples'), messages: $('messages'),
-  scroll: $('scroll'), input: $('input'), sendBtn: $('sendBtn'),
-  loadBtn: $('loadBtn'), modelState: $('modelState'),
-  modelSelect: $('modelSelect'), footNote: $('footNote'),
-  ctxInfo: $('ctxInfo'),
-  settingsBtn: $('settingsBtn'), settingsPanel: $('settingsPanel'),
-  ctxRange: $('ctxRange'), ctxVal: $('ctxVal'),
-  maxTokensRange: $('maxTokensRange'), maxTokensVal: $('maxTokensVal'),
-  topPRange: $('topPRange'), topPVal: $('topPVal'),
-  repeatRange: $('repeatRange'), repeatVal: $('repeatVal'),
-  historyRange: $('historyRange'), historyVal: $('historyVal'),
-  quantSelect: $('quantSelect'), clearDataBtn: $('clearDataBtn'),
-  progressWrap: $('progressWrap'), progressBar: $('progressBar'), progressText: $('progressText'),
-  styleHint: $('styleHint'),
+  sidebar: \$('sidebar'), overlay: $('overlay'), convList:$('convList'),
+  empty: \$('empty'), examples: $('examples'), messages:$('messages'),
+  scroll: \$('scroll'), input: $('input'), sendBtn:$('sendBtn'),
+  loadBtn: $('loadBtn'), modelState:$('modelState'),
+  modelSelect: $('modelSelect'), footNote:$('footNote'),
+  ctxInfo: \$('ctxInfo'),
+  settingsBtn: $('settingsBtn'), settingsPanel:$('settingsPanel'),
+  ctxRange: $('ctxRange'), ctxVal:$('ctxVal'),
+  maxTokensRange: $('maxTokensRange'), maxTokensVal:$('maxTokensVal'),
+  topPRange: $('topPRange'), topPVal:$('topPVal'),
+  repeatRange: $('repeatRange'), repeatVal:$('repeatVal'),
+  historyRange: $('historyRange'), historyVal:$('historyVal'),
+  quantSelect: $('quantSelect'), clearDataBtn:$('clearDataBtn'),
+  progressWrap: \$('progressWrap'), progressBar: $('progressBar'), progressText:$('progressText'),
+  styleHint: \$('styleHint'),
 };
 
 /* ---------------- state ---------------- */
@@ -542,7 +547,7 @@ function closeDrawer() {
   els.sidebar.classList.remove('open');
   els.overlay.classList.remove('show');
 }
-$('menuBtn').addEventListener('click', () => {
+\$('menuBtn').addEventListener('click', () => {
   els.sidebar.classList.add('open');
   els.overlay.classList.add('show');
 });
@@ -572,7 +577,13 @@ async function ensureModel() {
       wllama = new Wllama({ default: WASM_URL }, { logger: LoggerWithoutDebug });
       try { wllama.setCompat({ wasm: COMPAT_WASM_URL }); } catch (e) { /* older API */ }
     }
-    const url = cacheBust(MODELS[modelVersion].url.replace(/ClassicalChinese-V[12]-Q4_K_M\.gguf$/, `ClassicalChinese-V${modelVersion === 'v1' ? '1' : '2'}-${quant}.gguf`));
+    const verNum = modelVersion.replace(/^v/, '');
+    const url = cacheBust(
+      MODELS[modelVersion].url.replace(
+        /ClassicalChinese-V\d+-Q4_K_M\.gguf\$/,
+        `ClassicalChinese-V${verNum}-${quant}.gguf`
+      )
+    );
     await wllama.loadModelFromUrl(url, {
       n_ctx: 512,
       n_gpu_layers: 0,
@@ -642,189 +653,4 @@ els.clearDataBtn.addEventListener('click', () => {
   Object.assign(LEVELS.high, { temperature: 0.55, topP: 0.9, maxTokens: 256, repeatPenalty: 1.08, maxHistory: 16 });
   Object.assign(LEVELS.max, { temperature: 0.7, topP: 0.9, maxTokens: 384, repeatPenalty: 1.10, maxHistory: 20 });
   conversations = [newConversation()];
-  activeId = conversations[0].id;
-  level = DEFAULTS.level;
-  modelVersion = DEFAULTS.modelVersion;
-  quant = DEFAULTS.quant;
-  unloadModel();
-  save();
-  renderStyles(); renderModel(); renderSidebar(); renderMessages();
-});
-
-/* ---------------- chat ---------------- */
-function buildPrompt(conv) {
-  const recent = LEVELS[level].maxHistory ? conv.messages.slice(-LEVELS[level].maxHistory) : [];
-  let prompt = '';
-  for (const m of recent) {
-    if (m.role === 'user') prompt += '問：' + m.content + '\n';
-    else prompt += '答：' + m.content + '\n';
-  }
-  prompt += '答：';
-  return prompt;
-}
-
-function setGenerating(on) {
-  generating = on;
-  els.sendBtn.textContent = on ? '■' : '↑';
-  els.sendBtn.setAttribute('aria-label', on ? '停止生成' : '送出');
-  els.sendBtn.disabled = false;
-  updateSendEnabled();
-}
-function updateSendEnabled() {
-  if (!generating) els.sendBtn.disabled = !els.input.value.trim();
-}
-
-async function generateReply(conv) {
-  const wrap = document.createElement('div');
-  const body = document.createElement('div');
-  body.className = 'msg-assistant';
-  const textSpan = document.createElement('span');
-  const cursor = document.createElement('span');
-  cursor.className = 'cursor';
-  body.append(textSpan, cursor);
-  wrap.appendChild(body);
-  els.messages.appendChild(wrap);
-  scrollToBottom();
-
-  abortCtl = new AbortController();
-  let text = '';
-  let tokens = 0;
-  let speed = 0;
-  const t0 = performance.now();
-  try {
-    await ensureModel();
-    await wllama.createCompletion({
-      prompt: buildPrompt(conv),
-      max_tokens: LEVELS[level].maxTokens,
-      temperature: LEVELS[level].temperature,
-      top_p: LEVELS[level].topP,
-      repeat_penalty: LEVELS[level].repeatPenalty,
-      stop: ['\n問：', '\n問:'],
-      abortSignal: abortCtl.signal,
-      stream: true,
-      onData: (chunk) => {
-        const piece = chunk.choices && chunk.choices[0] ? chunk.choices[0].text : '';
-        if (piece) {
-          text += piece;
-          textSpan.textContent = text.replace(/^\s+/, '');
-          scrollToBottom();
-        }
-        if (chunk.usage && chunk.usage.completion_tokens) tokens = chunk.usage.completion_tokens;
-        if (chunk.timings) {
-          if (chunk.timings.predicted_n) tokens = chunk.timings.predicted_n;
-          if (chunk.timings.predicted_per_second) speed = chunk.timings.predicted_per_second;
-        }
-      },
-    });
-  } catch (e) {
-    cursor.remove();
-    const aborted = abortCtl.signal.aborted || (e && e.name === 'AbortError');
-    if (!aborted) {
-      wrap.remove();
-      throw e;
-    }
-  }
-  cursor.remove();
-  const clean = text.trim();
-  if (!speed && tokens) {
-    const secs = (performance.now() - t0) / 1000;
-    if (secs > 0) speed = tokens / secs;
-  }
-  const msg = { role: 'assistant', content: clean || '（無答覆）', tokens, speed };
-  conv.messages.push(msg);
-  save();
-  body.textContent = msg.content;
-  wrap.appendChild(metaRow(msg));
-  scrollToBottom();
-}
-
-async function send(raw) {
-  const text = (raw != null ? raw : els.input.value).trim();
-  if (!text || generating) return;
-  const conv = activeConv();
-  conv.messages.push({ role: 'user', content: text });
-  if (conv.title === '新對話') conv.title = text.slice(0, 24);
-  els.input.value = '';
-  autoGrow();
-  save(); renderSidebar(); renderMessages();
-  setGenerating(true);
-  try {
-    await generateReply(conv);
-  } catch (e) {
-    const err = document.createElement('div');
-    err.className = 'msg-error';
-    err.textContent = '模型未能應答，請檢查網路後重試。';
-    const retry = document.createElement('button');
-    retry.type = 'button';
-    retry.textContent = '重新生成答覆';
-    retry.addEventListener('click', async () => {
-      if (generating) return;
-      err.remove();
-      setGenerating(true);
-      try { await generateReply(conv); }
-      catch (e2) { err.textContent = '模型仍未能應答，請稍後再試。'; els.messages.appendChild(err); }
-      setGenerating(false);
-    });
-    err.appendChild(retry);
-    els.messages.appendChild(err);
-    scrollToBottom();
-  }
-  setGenerating(false);
-  els.input.focus();
-}
-
-els.sendBtn.addEventListener('click', () => {
-  if (generating) { if (abortCtl) abortCtl.abort(); }
-  else send();
-});
-els.input.addEventListener('keydown', (ev) => {
-  if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) {
-    ev.preventDefault();
-    if (!generating) send();
-  }
-});
-function autoGrow() {
-  els.input.style.height = 'auto';
-  els.input.style.height = Math.min(180, els.input.scrollHeight) + 'px';
-  updateSendEnabled();
-}
-els.input.addEventListener('input', autoGrow);
-
-$('newChat').addEventListener('click', () => {
-  if (generating) return;
-  const cur = activeConv();
-  if (cur.messages.length) {
-    const c = newConversation();
-    conversations.unshift(c);
-    activeId = c.id;
-  }
-  save(); renderSidebar(); renderMessages(); closeDrawer();
-  els.input.focus();
-});
-
-document.querySelectorAll('.style-btn').forEach(btn => {
-  btn.addEventListener('click', () => {
-    if (!LEVELS[btn.dataset.level]) return;
-    level = btn.dataset.level;
-    save(); renderStyles();
-    renderModel();
-  });
-});
-
-/* ---------------- init ---------------- */
-renderExamples();
-renderStyles();
-renderModel();
-renderSidebar();
-renderMessages();
-updateSendEnabled();
-
-const params = new URLSearchParams(location.search);
-if (params.get('v') !== APP_VERSION) {
-  const refreshUrl = new URL(location.href);
-  refreshUrl.searchParams.set('v', APP_VERSION);
-  location.replace(refreshUrl.toString());
-}
-</script>
-</body>
-</html>
+  activeId = conversations[0].
